@@ -104,24 +104,6 @@ router.post("/associate", (req, res) => {
   res.json({ success: true });
 });
 
-// Associer un appareil (HWID) au compte Discord (appelé au redeem/whitelist)
-router.post("/associate-device", (req, res) => {
-  const { discordId, scriptName, hwid } = req.body;
-  if (!discordId || !hwid) return res.status(400).json({ message: "MISSING_FIELDS" });
-
-  const keyRow = db.prepare(
-    "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
-  ).get(discordId, scriptName || "");
-
-  if (keyRow) {
-    db.prepare("UPDATE keys SET hwid = ? WHERE key = ?").run(hwid, keyRow.key);
-    return res.json({ success: true, bound: "key", key: keyRow.key });
-  }
-
-  // Whitelist : pas de clé mais on peut stocker un HWID séparé (optionnel)
-  return res.json({ success: true, bound: "whitelist" });
-});
-
 router.post("/redeem", (req, res) => {
   const { key, discordId } = req.body;
   if (!key || !discordId) return res.status(400).json({ message: "MISSING_INFORMATION" });
@@ -148,7 +130,7 @@ router.post("/redeem", (req, res) => {
   res.json({ success: true, expiresAt: data.expires_at });
 });
 
-// VERIFY DEVICE — GET et POST renvoient texte brut : OK / INVALID / FROZEN / EXPIRED
+// VERIFY DEVICE — GET et POST, renvoie texte brut OK/INVALID/FROZEN/EXPIRED
 function handleVerify(req, res) {
   const key = req.body?.key || req.query?.key;
   const hwid = req.body?.hwid || req.query?.hwid;
