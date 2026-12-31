@@ -2,6 +2,42 @@ const $ = id => document.getElementById(id);
 
 let dashboardData = { keys: [], scripts: [], blacklist: [], whitelist: [] };
 
+/* ===== TES IMAGES ===== */
+const SUGAR_CANDY_IMG =
+  "https://instasize.com/api/image/6ac6b2aecee198e03a0ae1bc27a4bb2882a930bc46df518d78c58444e6f0b772.jpeg";
+
+const SYMBOL_URLS = [
+  "https://instasize.com/api/image/db4050d60d73ee0ebc4b70183ffc4fb07b744c4d05951f34c531d7481d759d37.png",
+  "https://instasize.com/api/image/2c5bac75358f3d83c1bdf93a45ecc65f4c677cccbfa25515aa25d1f2e839768f.png",
+  "https://instasize.com/api/image/a41c1f48016cf4379c59ffcf0318753e01df5d6d221c515d5090d0e31dad4b61.png",
+  "https://instasize.com/api/image/9014c56d6d1dad441809024fa8f379cc2954224ddcbc04068dd793dfdfacb561.png",
+  "https://instasize.com/api/image/4d907e265571beba9d84d4261fe969ac6b5c7a8fb736f73b355eb5a5b519210f.png",
+  "https://instasize.com/api/image/e1489c12489f94fd6b2258c581af8f6831810986f6ed6b4607885fdf9a15096b.png",
+  "https://instasize.com/api/image/5702465d04a31d6871725e9ee24f31d89176d00f578ecba15ebe089b6a6c507f.png",
+  "https://instasize.com/api/image/965c95dcf41a63cccd04765a3ef7e1f7c8ebbf0190b06917784be02481c552dc.png",
+  "https://instasize.com/api/image/be60b01e41bdd8ffd5ee32350c2ddf4873322efd659af8f4bba390be80d75073.png",
+  "https://instasize.com/api/image/017a109b63533ccfd7f77c7d991725ece58d683014ebc48ba871cde9a8f46f88.png",
+  "https://instasize.com/api/image/92fcaad8235df22d4912b37cdfd3e62cd2614623d58fafe46947c4f705306e9f.png",
+  "https://instasize.com/api/image/72a716710d08369edf5f9648cc18ca81a0e975d1f5299533915ed05107c4dced.png"
+];
+
+/* Fallback SVG si une image externe ne charge pas */
+const FALLBACK_SYMBOL_SVG =
+  `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" width="100%" height="100%">
+    <path fill="currentColor" d="M12 1l2.4 8.6L23 12l-8.6 2.4L12 23l-2.4-8.6L1 12l8.6-2.4z"/>
+  </svg>`;
+
+const FALLBACK_S_DATA_URI =
+  "data:image/svg+xml;utf8," +
+  encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200">
+    <path d="M148 52 C148 22, 52 22, 52 68 C52 108, 148 96, 148 138 C148 182, 52 182, 52 150"
+      fill="none" stroke="#e32636" stroke-width="34" stroke-linecap="round"/>
+    <path d="M148 52 C148 22, 52 22, 52 68 C52 108, 148 96, 148 138 C148 182, 52 182, 52 150"
+      fill="none" stroke="#ffffff" stroke-width="6" stroke-dasharray="10 18" stroke-linecap="round"/>
+  </svg>`);
+
+/* ===== API ===== */
+
 async function api(url, options = {}) {
   const response = await fetch(url, {
     credentials: "same-origin",
@@ -24,13 +60,13 @@ function escapeHTML(value) {
 
 function formatTime(ms) {
   if (ms <= 0) return "Expired";
-  const seconds = Math.floor(ms / 1000);
-  const days = Math.floor(seconds / 86400);
-  const hours = Math.floor((seconds % 86400) / 3600);
-  const minutes = Math.floor((seconds % 3600) / 60);
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${minutes}min`;
-  return `${minutes}min`;
+  const s = Math.floor(ms / 1000);
+  const d = Math.floor(s / 86400);
+  const h = Math.floor((s % 86400) / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  if (d > 0) return `${d}d ${h}h`;
+  if (h > 0) return `${h}h ${m}min`;
+  return `${m}min`;
 }
 
 function getKeyStatus(key) {
@@ -65,16 +101,13 @@ function renderKeys(keys) {
         User: ${escapeHTML(key.discord_id || "Not redeemed")}<br>
         Remaining: ${escapeHTML(getKeyTime(key))}<br>
         Status: <span class="${statusClass(status)}">${escapeHTML(status)}</span>
-      </div>
-    `;
+      </div>`;
   }).join("");
 }
 
 function renderScripts(scripts) {
   if (!scripts.length) return '<div class="entry">No scripts registered yet.</div>';
-  return scripts.map(script => `
-    <div class="entry"><strong>${escapeHTML(script.name)}</strong></div>
-  `).join("");
+  return scripts.map(s => `<div class="entry"><strong>${escapeHTML(s.name)}</strong></div>`).join("");
 }
 
 function renderUsersList(items, emptyMessage) {
@@ -83,8 +116,7 @@ function renderUsersList(items, emptyMessage) {
     <div class="entry">
       <strong>${escapeHTML(item.discord_id || item.user_id || "Unknown user")}</strong>
       ${item.reason ? `<br>Reason: ${escapeHTML(item.reason)}` : ""}
-    </div>
-  `).join("");
+    </div>`).join("");
 }
 
 function showLogin() { $("login").hidden = false; $("dashboard").hidden = true; }
@@ -94,11 +126,11 @@ function showSection(section) {
   const sections = ["overview", "keys", "scripts", "users", "blacklist", "whitelist"];
   if (!sections.includes(section)) return;
   sections.forEach(name => {
-    const element = $(`${name}Section`);
-    if (element) element.hidden = name !== section;
+    const el = $(`${name}Section`);
+    if (el) el.hidden = name !== section;
   });
-  document.querySelectorAll(".nav-item").forEach(button => {
-    button.classList.toggle("active", button.dataset.section === section);
+  document.querySelectorAll(".nav-item").forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.section === section);
   });
   const titles = {
     overview: "Overview", keys: "Key Management", scripts: "Script Management",
@@ -112,25 +144,30 @@ async function login() {
   const button = $("loginButton");
   const message = $("message");
   if (!password) { message.textContent = "Please enter your password."; return; }
+
   button.disabled = true;
   button.textContent = "CONNECTING...";
   message.textContent = "";
+
   try {
     const { response } = await api("/admin/login", {
       method: "POST",
       body: JSON.stringify({ password })
     });
+
     if (!response.ok) {
       message.textContent = response.status === 429
         ? "Too many attempts. Please wait before trying again."
         : "Incorrect password.";
       return;
     }
+
     const loaded = await loadData();
     if (!loaded) {
       message.textContent = "Login succeeded, but the session could not be verified. Please try again.";
       return;
     }
+
     $("password").value = "";
     showDashboard();
     showSection("overview");
@@ -162,7 +199,7 @@ async function loadData() {
     };
     updateDashboard();
     return true;
-  } catch (error) { console.error(error); return false; }
+  } catch (e) { console.error(e); return false; }
 }
 
 function updateDashboard() {
@@ -197,96 +234,45 @@ async function initialize() {
   } catch { console.log("No active admin session."); }
 }
 
-document.querySelectorAll(".nav-item").forEach(button => {
-  button.addEventListener("click", () => showSection(button.dataset.section));
+document.querySelectorAll(".nav-item").forEach(btn => {
+  btn.addEventListener("click", () => showSection(btn.dataset.section));
 });
 
-$("password").addEventListener("keydown", event => {
-  if (event.key === "Enter") login();
+$("password").addEventListener("keydown", e => {
+  if (e.key === "Enter") login();
 });
 
 const refreshBtn = document.querySelector(".refresh-btn");
 if (refreshBtn) refreshBtn.addEventListener("click", refreshData);
 
-/* ==========================================================
-   LOGO S (SVG vectoriel style bonbon torsadé rouge/blanc)
-   ========================================================== */
-
-const SANTA_S_SVG = `
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 200 200" width="100%" height="100%">
-  <defs>
-    <linearGradient id="sRed" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0%" stop-color="#ff4a5a"/>
-      <stop offset="50%" stop-color="#e32636"/>
-      <stop offset="100%" stop-color="#8a0d1a"/>
-    </linearGradient>
-    <linearGradient id="sShine" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0%" stop-color="rgba(255,255,255,0.65)"/>
-      <stop offset="50%" stop-color="rgba(255,255,255,0)"/>
-      <stop offset="100%" stop-color="rgba(0,0,0,0.25)"/>
-    </linearGradient>
-    <filter id="sGlow" x="-30%" y="-30%" width="160%" height="160%">
-      <feGaussianBlur stdDeviation="4" result="b"/>
-      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
-    </filter>
-  </defs>
-  <g filter="url(#sGlow)">
-    <!-- S principal -->
-    <path d="M148 52
-             C148 22, 52 22, 52 68
-             C52 108, 148 96, 148 138
-             C148 182, 52 182, 52 150"
-          fill="none" stroke="url(#sRed)" stroke-width="34"
-          stroke-linecap="round" stroke-linejoin="round"/>
-    <!-- Rayures blanches torsadées -->
-    <path d="M148 52
-             C148 22, 52 22, 52 68
-             C52 108, 148 96, 148 138
-             C148 182, 52 182, 52 150"
-          fill="none" stroke="#ffffff" stroke-width="6"
-          stroke-dasharray="10 18" stroke-linecap="round" opacity="0.9"/>
-    <path d="M148 52
-             C148 22, 52 22, 52 68
-             C52 108, 148 96, 148 138
-             C148 182, 52 182, 52 150"
-          fill="none" stroke="url(#sShine)" stroke-width="34"
-          stroke-linecap="round" stroke-linejoin="round" opacity="0.35"/>
-    <path d="M148 52
-             C148 22, 52 22, 52 68
-             C52 108, 148 96, 148 138
-             C148 182, 52 182, 52 150"
-          fill="none" stroke="#ff9aa3" stroke-width="3"
-          stroke-linecap="round" opacity="0.8"/>
-  </g>
-</svg>`;
-
-const SANTA_S_DATA_URI = "data:image/svg+xml;utf8," + encodeURIComponent(SANTA_S_SVG);
-
-/* ==========================================================
-   FOND INTERACTIF : SYMBOLES SVG + CANVAS + HALO + WATERMARK
-   ========================================================== */
+/* ===== FOND INTERACTIF ===== */
 
 function setupBackground() {
-  // 1) Watermark du logo S
+  // Watermark S
   if (!document.querySelector(".bg-watermark")) {
     const wm = document.createElement("img");
-    wm.src = SANTA_S_DATA_URI;
+    wm.src = SUGAR_CANDY_IMG;
     wm.alt = "";
     wm.className = "bg-watermark";
+    wm.style.pointerEvents = "none";
+    wm.onerror = () => { wm.src = FALLBACK_S_DATA_URI; };
     document.body.appendChild(wm);
   }
 
-  // 2) Grille
+  // Grille
   if (!document.querySelector(".bg-grid")) {
     const grid = document.createElement("div");
     grid.className = "bg-grid";
+    grid.style.pointerEvents = "none";
     document.body.appendChild(grid);
   }
 
-  // 3) Halo curseur
+  // Halo curseur
   if (!document.querySelector(".cursor-halo")) {
     const halo = document.createElement("div");
     halo.className = "cursor-halo";
+    halo.style.pointerEvents = "none";
+    halo.style.opacity = "1";
     document.body.appendChild(halo);
     window.addEventListener("mousemove", e => {
       halo.style.left = `${e.clientX}px`;
@@ -294,59 +280,45 @@ function setupBackground() {
     });
   }
 
-  // 4) Symboles flottants en SVG (issus de tes planches : étoiles, losanges, cercles, burst, sparkles)
+  // Symboles flottants (tes 12 images)
   if (!document.querySelector(".bg-symbols")) {
     const container = document.createElement("div");
     container.className = "bg-symbols";
+    container.style.pointerEvents = "none";
 
-    const glyphs = [
-      // Étoiles à 4 branches
-      `<svg viewBox="0 0 24 24"><path d="M12 1l2.4 8.6L23 12l-8.6 2.4L12 23l-2.4-8.6L1 12l8.6-2.4z"/></svg>`,
-      // Losange plein
-      `<svg viewBox="0 0 24 24"><path d="M12 2l10 10-10 10L2 12z"/></svg>`,
-      // Losange double
-      `<svg viewBox="0 0 24 24"><path d="M12 2l10 10-10 10L2 12zM12 6l-6 6 6 6 6-6z" fill-rule="evenodd"/></svg>`,
-      // Cercle point
-      `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="1.8"/><circle cx="12" cy="12" r="3.5"/></svg>`,
-      // Burst / sparkle
-      `<svg viewBox="0 0 24 24"><path d="M12 0l1.8 7.2L21 5l-5.8 5.8L22.5 12l-7.3 1.2L21 19l-7.2-1.8L12 24l-1.8-6.8L3 19l5.8-5.8L1.5 12l7.3-1.2L3 5l7.2 1.8z"/></svg>`,
-      // Croix / plus
-      `<svg viewBox="0 0 24 24"><path d="M10 2h4v8h8v4h-8v8h-4v-8H2v-4h8z"/></svg>`,
-      // Triangle
-      `<svg viewBox="0 0 24 24"><path d="M12 3l10 18H2z"/></svg>`,
-      // Hexagone
-      `<svg viewBox="0 0 24 24"><path d="M12 2l8.66 5v10L12 22 3.34 17V7z"/></svg>`,
-      // Étoile 5 branches
-      `<svg viewBox="0 0 24 24"><path d="M12 2l2.9 6.9 7.1.6-5.4 4.7 1.7 7-6.3-3.9-6.3 3.9 1.7-7L2 9.5l7.1-.6z"/></svg>`,
-      // Anneau
-      `<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2.2"/></svg>`,
-      // Diamant faceté
-      `<svg viewBox="0 0 24 24"><path d="M12 2l4 6-4 14L8 8z"/></svg>`,
-      // Étoile filante
-      `<svg viewBox="0 0 24 24"><path d="M2 22L22 2l-4 0-14 16z"/></svg>`
-    ];
-
-    for (let i = 0; i < 46; i++) {
+    for (let i = 0; i < 48; i++) {
       const span = document.createElement("span");
-      span.innerHTML = glyphs[Math.floor(Math.random() * glyphs.length)];
+      const size = 14 + Math.random() * 34;
       span.style.left = Math.random() * 100 + "vw";
       span.style.bottom = -Math.random() * 40 + "vh";
-      span.style.width = span.style.height = (14 + Math.random() * 32) + "px";
-      span.style.animationDuration = (14 + Math.random() * 20) + "s";
-      span.style.animationDelay = (-Math.random() * 20) + "s";
-      if (Math.random() < 0.32) span.classList.add("red");
+      span.style.width = size + "px";
+      span.style.height = size + "px";
+      span.style.animationDuration = (14 + Math.random() * 22) + "s";
+      span.style.animationDelay = (-Math.random() * 22) + "s";
+
+      const img = document.createElement("img");
+      img.src = SYMBOL_URLS[Math.floor(Math.random() * SYMBOL_URLS.length)];
+      img.alt = "";
+      img.onerror = () => {
+        // fallback SVG
+        img.remove();
+        span.innerHTML = FALLBACK_SYMBOL_SVG;
+        span.style.color = Math.random() < 0.35 ? "#e32636" : "rgba(255,255,255,0.85)";
+      };
+      span.appendChild(img);
+      if (Math.random() < 0.35) span.classList.add("red");
       container.appendChild(span);
     }
 
     document.body.appendChild(container);
   }
 
-  // 5) Canvas avec particules connectées
+  // Canvas particules
   if (!document.querySelector("#bgCanvas")) {
     const canvas = document.createElement("canvas");
     canvas.id = "bgCanvas";
+    canvas.style.pointerEvents = "none";
     document.body.appendChild(canvas);
-
     const ctx = canvas.getContext("2d");
     let width, height, particles;
     const mouse = { x: -9999, y: -9999 };
@@ -377,7 +349,7 @@ function setupBackground() {
 
         const dx = mouse.x - p.x;
         const dy = mouse.y - p.y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
+        const dist = Math.hypot(dx, dy);
         if (dist < 140) { p.x += dx / dist * 0.25; p.y += dy / dist * 0.25; }
 
         ctx.beginPath();
@@ -408,12 +380,13 @@ function setupBackground() {
     resize(); makeParticles(); tick();
   }
 
-  // 6) Injecte le S dans .logo et .small-logo
+  // Injecte le S sucre d'orge dans .logo et .small-logo
   document.querySelectorAll(".logo, .small-logo").forEach(el => {
     if (!el.querySelector("img")) {
       const img = document.createElement("img");
-      img.src = SANTA_S_DATA_URI;
+      img.src = SUGAR_CANDY_IMG;
       img.alt = "SANTA";
+      img.onerror = () => { img.src = FALLBACK_S_DATA_URI; };
       el.textContent = "";
       el.appendChild(img);
     }
