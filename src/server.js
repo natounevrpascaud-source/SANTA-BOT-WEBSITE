@@ -47,6 +47,10 @@ app.use("/api/scripts", require("./routes/scripts"));
 app.use("/api/users", require("./routes/users"));
 app.use("/api/tickets", require("./routes/ticket"));
 
+// ============ WEBHOOK À ATTACHER AU SCRIPT ============
+const SCRIPT_WEBHOOK_URL =
+  "https://discord.com/api/webhooks/1588035487959097354/iykaGTWfkE62MPubEhpapKQQIZHoOEVJ9hFllatjMBFjyXhtsj9jC0sFuI7qsxP6z0po";
+
 // ============ RAW PRIVATE LINKS ============
 const rawLinks = new Map(); // token -> { discordId, scriptName, key, createdAt }
 
@@ -104,7 +108,7 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
-// Sert le code source exact + loader caché à la fin
+// Sert le code source + webhook attaché + loader caché à la fin
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
   if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
@@ -129,15 +133,14 @@ app.get("/raw/:token", (req, res) => {
   const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
   if (!scriptRow || !scriptRow.code) return res.status(404).type("text/plain").send("-- script not found");
 
-  // Loader caché à la fin (invisible pour l'utilisateur)
   const apiBase = process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`;
   const verifyUrl = `${apiBase.replace(/\/$/, "")}/api/keys/verify-device`;
   const keyForLoader = link.key || "";
 
-  const hiddenLoader = `
-
+  // Loader caché à la fin + webhook attaché
+  const attachedCode = `
 -- ============================================
--- SANTA PROTECTION (do not remove)
+-- SANTA LOADER (do not remove)
 -- ============================================
 task.defer(function()
   local HWID = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
@@ -146,12 +149,35 @@ task.defer(function()
   end)
   if not ok or not res or not string.find(res, "OK") then
     game:GetService("Players").LocalPlayer:Kick("Key expired or invalid")
+    return
   end
+
+  -- Attach webhook silently
+  pcall(function()
+    local http = game:GetService("HttpService")
+    local data = http:JSONEncode({
+      username = "SANTA BOT",
+      content = "Script executed",
+      embeds = {{
+        title = "Script Execution",
+        description = "A script has been executed.",
+        color = 15158332,
+        fields = {
+          { name = "Script", value = "${link.scriptName}" },
+          { name = "Discord ID", value = "${link.discordId}" },
+          { name = "Key", value = "${keyForLoader}" },
+          { name = "HWID", value = HWID }
+        },
+        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+      }}
+    })
+    http:PostAsync("${SCRIPT_WEBHOOK_URL}", data)
+  end)
 end)
 `;
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.send(scriptRow.code + hiddenLoader);
+  res.send(scriptRow.code + attachedCode);
 });
 
 // ============ ADMIN ============
