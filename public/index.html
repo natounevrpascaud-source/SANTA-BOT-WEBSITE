@@ -1,1 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>SANTA BOT</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <main class="container">
+    <header>
+      <h1>SANTA<span> BOT</span></h1>
+      <p>Official management dashboard</p>
+    </header>
 
+    <section id="login">
+      <h2>Administrator Login</h2>
+      <input id="password" type="password" placeholder="Admin password">
+      <button onclick="login()">Login</button>
+      <p id="message"></p>
+    </section>
+
+    <section id="dashboard" hidden>
+      <div class="top">
+        <h2>Dashboard</h2>
+        <button onclick="logout()">Logout</button>
+      </div>
+
+      <div class="stats">
+        <div class="stat">
+          <h3 id="keyCount">0</h3>
+          <p>Keys</p>
+        </div>
+        <div class="stat">
+          <h3 id="scriptCount">0</h3>
+          <p>Scripts</p>
+        </div>
+      </div>
+
+      <h2>Keys</h2>
+      <div id="keys"></div>
+
+      <h2>Scripts</h2>
+      <div id="scripts"></div>
+
+      <button onclick="loadData()">Refresh</button>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
