@@ -48,7 +48,7 @@ app.use("/api/users", require("./routes/users"));
 app.use("/api/tickets", require("./routes/ticket"));
 
 // ============ RAW PRIVATE LINKS ============
-const rawLinks = new Map(); // token -> { discordId, scriptName, createdAt }
+const rawLinks = new Map(); // token -> { discordId, scriptName, key, createdAt }
 
 app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   const { discordId, scriptName } = req.body;
@@ -58,37 +58,38 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
 
   const db = require("./database");
 
-  // Vérifie la blacklist
+  // Blacklist ?
   const blacklistRow = db.prepare(
     "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
 
-  if (blacklistRow) {
-    return res.status(403).json({ message: "BLACKLISTED" });
-  }
+  if (blacklistRow) return res.status(403).json({ message: "BLACKLISTED" });
 
-  // Vérifie key redeem OU whitelist
+  // Key redeem ?
   const keyRow = db.prepare(
     "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
 
-  const whitelistRow = db.prepare(
-    "SELECT * FROM whitelist WHERE discord_id = ? AND script_name = ?"
-  ).get(discordId, scriptName);
-
-  const keyValid = keyRow && !keyRow.frozen &&
+  const keyValid =
+    keyRow &&
+    !keyRow.frozen &&
     (!keyRow.expires_at || Date.now() < keyRow.expires_at);
+
+  // Whitelist ?
+  const whitelistRow = db.prepare(
+    "SELECT * FROM whitelist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(discordId, scriptName);
 
   if (!keyValid && !whitelistRow) {
     return res.status(403).json({ message: "ACCESS_DENIED" });
   }
 
-  const scriptRow = db.prepare("SELECT * FROM scripts WHERE name = ?").get(scriptName);
-  if (!scriptRow) {
-    return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
-  }
+  const scriptRow = db.prepare(
+    "SELECT name, code FROM scripts WHERE name = ?"
+  ).get(scriptName);
 
-  // Token unique privé user + script
+  if (!scriptRow) return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
+
   const token = crypto
     .createHash("sha256")
     .update(`${discordId}:${scriptName}:${Date.now()}:${Math.random()}`)
@@ -98,10 +99,10 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   rawLinks.set(token, {
     discordId,
     scriptName,
+    key: keyValid ? keyRow.key : null,
     createdAt: Date.now(),
   });
 
-  // Auto-détection du domaine si PUBLIC_BASE_URL non défini (Render, Railway…)
   const base =
     process.env.PUBLIC_BASE_URL ||
     `${req.protocol}://${req.get("host")}`;
@@ -109,7 +110,6 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
-// Sert le code du script via le token privé
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
   if (!link) {
@@ -118,7 +118,6 @@ app.get("/raw/:token", (req, res) => {
 
   const db = require("./database");
 
-  // Re-vérifie la blacklist
   const blacklistRow = db.prepare(
     "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(link.discordId, link.scriptName);
@@ -127,21 +126,25 @@ app.get("/raw/:token", (req, res) => {
     return res.status(403).type("text/plain").send("-- blacklisted");
   }
 
-  // Vérifie que la clé n'a pas été gelée entre-temps
-  const keyRow = db.prepare(
-    "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
-  ).get(link.discordId, link.scriptName);
-
-  if (keyRow && keyRow.frozen) {
-    return res.status(403).type("text/plain").send("-- key frozen");
+  if (link.key) {
+    const keyRow = db.prepare("SELECT * FROM keys WHERE key = ?").get(link.key);
+    if (!keyRow) return res.status(403).type("text/plain").send("-- key revoked");
+    if (keyRow.frozen) return res.status(403).type("text/plain").send("-- key frozen");
+    if (keyRow.expires_at && Date.now() >= keyRow.expires_at) {
+      return res.status(403).type("text/plain").send("-- key expired");
+    }
   }
 
-  const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
-  if (!scriptRow) {
+  const scriptRow = db.prepare(
+    "SELECT code FROM scripts WHERE name = ?"
+  ).get(link.scriptName);
+
+  if (!scriptRow || !scriptRow.code) {
     return res.status(404).type("text/plain").send("-- script not found");
   }
 
-  res.type("text/plain").send(scriptRow.code);
+  res.setHeader("Content-Type", "text/plain; charset=utf-8");
+  res.send(scriptRow.code);
 });
 
 // ============ ADMIN ============
