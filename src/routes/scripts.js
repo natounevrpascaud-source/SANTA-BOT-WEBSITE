@@ -1,10 +1,9 @@
-
 const express = require("express");
 const db = require("../database");
 
 const router = express.Router();
 
-// List all scripts (used by the Discord panel selector)
+// List all scripts
 router.get("/", (req, res) => {
   const scripts = db.prepare(
     "SELECT name FROM scripts ORDER BY name ASC"
@@ -13,26 +12,24 @@ router.get("/", (req, res) => {
   res.json({ scripts });
 });
 
+// Create / update script
 router.post("/", (req, res) => {
   const { name, code } = req.body;
 
   if (!name || typeof code !== "string") {
-    return res.status(400).json({
-      message: "NAME_AND_CODE_REQUIRED"
-    });
+    return res.status(400).json({ message: "NAME_AND_CODE_REQUIRED" });
   }
 
   try {
     db.prepare(`
       INSERT INTO scripts (name, code, created_at)
       VALUES (?, ?, ?)
+      ON CONFLICT(name) DO UPDATE SET code = excluded.code
     `).run(name, code, Date.now());
 
     res.json({ success: true });
-  } catch {
-    res.status(409).json({
-      message: "SCRIPT_ALREADY_EXISTS"
-    });
+  } catch (err) {
+    res.status(409).json({ message: "SCRIPT_ALREADY_EXISTS" });
   }
 });
 
@@ -41,9 +38,7 @@ router.post("/delete", (req, res) => {
     "DELETE FROM scripts WHERE name = ?"
   ).run(req.body.name);
 
-  res.json({
-    success: result.changes > 0
-  });
+  res.json({ success: result.changes > 0 });
 });
 
 router.post("/access", (req, res) => {
@@ -55,13 +50,12 @@ router.post("/access", (req, res) => {
     ORDER BY created_at DESC
   `).all(discordId).find(k =>
     !k.frozen &&
-    (!k.expires_at || Date.now() < k.expires_at)
+    (!k.expires_at || Date.now() < k.expires_at) &&
+    (!k.script_name || k.script_name === scriptName)
   );
 
   if (!key) {
-    return res.status(403).json({
-      message: "NO_ACTIVE_KEY"
-    });
+    return res.status(403).json({ message: "NO_ACTIVE_KEY" });
   }
 
   const script = db.prepare(
@@ -69,15 +63,10 @@ router.post("/access", (req, res) => {
   ).get(scriptName);
 
   if (!script) {
-    return res.status(404).json({
-      message: "SCRIPT_NOT_FOUND"
-    });
+    return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
   }
 
-  res.json({
-    success: true,
-    script
-  });
+  res.json({ success: true, script });
 });
 
 module.exports = router;
