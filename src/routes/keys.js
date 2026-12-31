@@ -104,6 +104,24 @@ router.post("/associate", (req, res) => {
   res.json({ success: true });
 });
 
+// Associer un appareil (HWID) au compte Discord (appelé au redeem/whitelist)
+router.post("/associate-device", (req, res) => {
+  const { discordId, scriptName, hwid } = req.body;
+  if (!discordId || !hwid) return res.status(400).json({ message: "MISSING_FIELDS" });
+
+  const keyRow = db.prepare(
+    "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(discordId, scriptName || "");
+
+  if (keyRow) {
+    db.prepare("UPDATE keys SET hwid = ? WHERE key = ?").run(hwid, keyRow.key);
+    return res.json({ success: true, bound: "key", key: keyRow.key });
+  }
+
+  // Whitelist : pas de clé mais on peut stocker un HWID séparé (optionnel)
+  return res.json({ success: true, bound: "whitelist" });
+});
+
 router.post("/redeem", (req, res) => {
   const { key, discordId } = req.body;
   if (!key || !discordId) return res.status(400).json({ message: "MISSING_INFORMATION" });
@@ -130,33 +148,8 @@ router.post("/redeem", (req, res) => {
   res.json({ success: true, expiresAt: data.expires_at });
 });
 
-router.get("/verify-device", (req, res) => {
-  const { key, hwid } = req.query;
-  if (!key || !hwid) return res.type("text/plain").send("MISSING");
-
-  const cleanKey = String(key).trim().toUpperCase();
-  const data = db.prepare("SELECT * FROM keys WHERE key = ?").get(cleanKey);
-
-  if (!data) return res.type("text/plain").send("INVALID");
-  if (data.frozen) return res.type("text/plain").send("FROZEN");
-  if (data.expires_at && Date.now() >= data.expires_at) return res.type("text/plain").send("EXPIRED");
-
-  if (data.hwid && data.hwid === hwid) return res.type("text/plain").send("OK");
-
-  if (data.previous_hwid && data.previous_hwid === hwid) {
-    db.prepare(`UPDATE keys SET frozen = 1, freeze_reason = 'keyshare' WHERE key = ?`).run(cleanKey);
-    return res.type("text/plain").send("FROZEN");
-  }
-
-  if (!data.hwid) {
-    db.prepare("UPDATE keys SET hwid = ? WHERE key = ?").run(hwid, cleanKey);
-    return res.type("text/plain").send("OK");
-  }
-
-  return res.type("text/plain").send("INVALID");
-});
-
-router.post("/verify-device", (req, res) => {
+// VERIFY DEVICE — GET et POST renvoient texte brut : OK / INVALID / FROZEN / EXPIRED
+function handleVerify(req, res) {
   const key = req.body?.key || req.query?.key;
   const hwid = req.body?.hwid || req.query?.hwid;
   if (!key || !hwid) return res.type("text/plain").send("MISSING");
@@ -181,7 +174,10 @@ router.post("/verify-device", (req, res) => {
   }
 
   return res.type("text/plain").send("INVALID");
-});
+}
+
+router.get("/verify-device", handleVerify);
+router.post("/verify-device", handleVerify);
 
 router.post("/reset-hwid", (req, res) => {
   const { key, discordId } = req.body;
