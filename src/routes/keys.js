@@ -130,36 +130,64 @@ router.post("/redeem", (req, res) => {
   res.json({ success: true, expiresAt: data.expires_at });
 });
 
-// VERIFY DEVICE (appelé par le loader Roblox)
-router.post("/verify-device", (req, res) => {
-  const { key, hwid } = req.body;
-  if (!key || !hwid) return res.status(400).json({ message: "MISSING_INFORMATION" });
+// VERIFY DEVICE — accepte GET (query) et POST (body), renvoie "OK" en texte brut
+router.get("/verify-device", (req, res) => {
+  const { key, hwid } = req.query;
+  if (!key || !hwid) return res.type("text/plain").send("MISSING");
 
   const cleanKey = String(key).trim().toUpperCase();
   const data = db.prepare("SELECT * FROM keys WHERE key = ?").get(cleanKey);
 
-  if (!data) return res.status(403).json({ message: "KEY_EXPIRED_OR_INVALID" });
-  if (data.frozen) return res.status(403).json({ message: "KEY_FROZEN", reason: data.freeze_reason });
-  if (data.expires_at && Date.now() >= data.expires_at) return res.status(403).json({ message: "KEY_EXPIRED_OR_INVALID" });
+  if (!data) return res.type("text/plain").send("INVALID");
+  if (data.frozen) return res.type("text/plain").send("FROZEN");
+  if (data.expires_at && Date.now() >= data.expires_at) return res.type("text/plain").send("EXPIRED");
 
   if (data.hwid && data.hwid === hwid) {
-    return res.json({ success: true, message: "OK" });
+    return res.type("text/plain").send("OK");
   }
 
   if (data.previous_hwid && data.previous_hwid === hwid) {
     db.prepare(`UPDATE keys SET frozen = 1, freeze_reason = 'keyshare' WHERE key = ?`).run(cleanKey);
-    return res.status(403).json({ message: "KEY_FROZEN", reason: "keyshare" });
+    return res.type("text/plain").send("FROZEN");
   }
 
   if (!data.hwid) {
     db.prepare("UPDATE keys SET hwid = ? WHERE key = ?").run(hwid, cleanKey);
-    return res.json({ success: true, message: "OK" });
+    return res.type("text/plain").send("OK");
   }
 
-  return res.status(403).json({ message: "KEY_EXPIRED_OR_INVALID" });
+  return res.type("text/plain").send("INVALID");
 });
 
-// RESET HWID (user)
+router.post("/verify-device", (req, res) => {
+  const key = req.body?.key || req.query?.key;
+  const hwid = req.body?.hwid || req.query?.hwid;
+  if (!key || !hwid) return res.type("text/plain").send("MISSING");
+
+  const cleanKey = String(key).trim().toUpperCase();
+  const data = db.prepare("SELECT * FROM keys WHERE key = ?").get(cleanKey);
+
+  if (!data) return res.type("text/plain").send("INVALID");
+  if (data.frozen) return res.type("text/plain").send("FROZEN");
+  if (data.expires_at && Date.now() >= data.expires_at) return res.type("text/plain").send("EXPIRED");
+
+  if (data.hwid && data.hwid === hwid) {
+    return res.type("text/plain").send("OK");
+  }
+
+  if (data.previous_hwid && data.previous_hwid === hwid) {
+    db.prepare(`UPDATE keys SET frozen = 1, freeze_reason = 'keyshare' WHERE key = ?`).run(cleanKey);
+    return res.type("text/plain").send("FROZEN");
+  }
+
+  if (!data.hwid) {
+    db.prepare("UPDATE keys SET hwid = ? WHERE key = ?").run(hwid, cleanKey);
+    return res.type("text/plain").send("OK");
+  }
+
+  return res.type("text/plain").send("INVALID");
+});
+
 router.post("/reset-hwid", (req, res) => {
   const { key, discordId } = req.body;
   if (!key && !discordId) return res.status(400).json({ message: "KEY_OR_DISCORD_ID_REQUIRED" });
@@ -189,7 +217,6 @@ router.post("/reset-hwid", (req, res) => {
   res.json({ success: true, message: "HWID_RESET_DONE" });
 });
 
-// SKIP TIMER HWID (admin) — par user + script
 router.post("/skip-timer-hwid", (req, res) => {
   const { discordId, scriptName } = req.body;
   if (!discordId) return res.status(400).json({ message: "DISCORD_ID_REQUIRED" });
