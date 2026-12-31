@@ -130,7 +130,6 @@ router.post("/redeem", (req, res) => {
   res.json({ success: true, expiresAt: data.expires_at });
 });
 
-// VERIFY DEVICE — accepte GET (query) et POST (body), renvoie "OK" en texte brut
 router.get("/verify-device", (req, res) => {
   const { key, hwid } = req.query;
   if (!key || !hwid) return res.type("text/plain").send("MISSING");
@@ -142,9 +141,7 @@ router.get("/verify-device", (req, res) => {
   if (data.frozen) return res.type("text/plain").send("FROZEN");
   if (data.expires_at && Date.now() >= data.expires_at) return res.type("text/plain").send("EXPIRED");
 
-  if (data.hwid && data.hwid === hwid) {
-    return res.type("text/plain").send("OK");
-  }
+  if (data.hwid && data.hwid === hwid) return res.type("text/plain").send("OK");
 
   if (data.previous_hwid && data.previous_hwid === hwid) {
     db.prepare(`UPDATE keys SET frozen = 1, freeze_reason = 'keyshare' WHERE key = ?`).run(cleanKey);
@@ -171,9 +168,7 @@ router.post("/verify-device", (req, res) => {
   if (data.frozen) return res.type("text/plain").send("FROZEN");
   if (data.expires_at && Date.now() >= data.expires_at) return res.type("text/plain").send("EXPIRED");
 
-  if (data.hwid && data.hwid === hwid) {
-    return res.type("text/plain").send("OK");
-  }
+  if (data.hwid && data.hwid === hwid) return res.type("text/plain").send("OK");
 
   if (data.previous_hwid && data.previous_hwid === hwid) {
     db.prepare(`UPDATE keys SET frozen = 1, freeze_reason = 'keyshare' WHERE key = ?`).run(cleanKey);
