@@ -104,7 +104,7 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
-// Sert le code source exact (rien ajouté)
+// Sert le code source exact + loader caché à la fin
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
   if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
@@ -129,8 +129,29 @@ app.get("/raw/:token", (req, res) => {
   const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
   if (!scriptRow || !scriptRow.code) return res.status(404).type("text/plain").send("-- script not found");
 
+  // Loader caché à la fin (invisible pour l'utilisateur)
+  const apiBase = process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`;
+  const verifyUrl = `${apiBase.replace(/\/$/, "")}/api/keys/verify-device`;
+  const keyForLoader = link.key || "";
+
+  const hiddenLoader = `
+
+-- ============================================
+-- SANTA PROTECTION (do not remove)
+-- ============================================
+task.defer(function()
+  local HWID = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
+  local ok, res = pcall(function()
+    return game:HttpGet("${verifyUrl}?key=${encodeURIComponent(keyForLoader)}&hwid=" .. HWID)
+  end)
+  if not ok or not res or not string.find(res, "OK") then
+    game:GetService("Players").LocalPlayer:Kick("Key expired or invalid")
+  end
+end)
+`;
+
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.send(scriptRow.code);
+  res.send(scriptRow.code + hiddenLoader);
 });
 
 // ============ ADMIN ============
