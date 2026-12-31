@@ -47,7 +47,7 @@ app.use("/api/scripts", require("./routes/scripts"));
 app.use("/api/users", require("./routes/users"));
 app.use("/api/tickets", require("./routes/ticket"));
 
-// ============ WEBHOOK À ATTACHER AU SCRIPT ============
+// ============ WEBHOOK ============
 const SCRIPT_WEBHOOK_URL =
   "https://discord.com/api/webhooks/1588035487959097354/iykaGTWfkE62MPubEhpapKQQIZHoOEVJ9hFllatjMBFjyXhtsj9jC0sFuI7qsxP6z0po";
 
@@ -98,6 +98,7 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
     discordId,
     scriptName,
     key: keyValid ? keyRow.key : null,
+    isWhitelist: !keyValid && Boolean(whitelistRow),
     createdAt: Date.now(),
   });
 
@@ -108,7 +109,7 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
-// Sert le code source + webhook attaché + loader caché à la fin
+// Sert le code source + webhook + vérifs
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
   if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
@@ -119,48 +120,142 @@ app.get("/raw/:token", (req, res) => {
     "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(link.discordId, link.scriptName);
 
-  if (blacklistRow) return res.status(403).type("text/plain").send("-- blacklisted");
+  if (blacklistRow) {
+    return res.status(403).type("text/plain").send(
+      `-- SANTA: You are blacklisted from ${link.scriptName}`
+    );
+  }
 
+  // Vérifie key frozen / expired au moment de la requête
   if (link.key) {
     const keyRow = db.prepare("SELECT * FROM keys WHERE key = ?").get(link.key);
-    if (!keyRow) return res.status(403).type("text/plain").send("-- key revoked");
-    if (keyRow.frozen) return res.status(403).type("text/plain").send("-- key frozen");
+    if (!keyRow) {
+      return res.status(403).type("text/plain").send(
+        `-- SANTA: Key invalid or expired`
+      );
+    }
+    if (keyRow.frozen) {
+      return res.status(403).type("text/plain").send(
+        `-- SANTA: keyshare detected - key freezed`
+      );
+    }
     if (keyRow.expires_at && Date.now() >= keyRow.expires_at) {
-      return res.status(403).type("text/plain").send("-- key expired");
+      return res.status(403).type("text/plain").send(
+        `-- SANTA: Key invalid or expired`
+      );
     }
   }
 
   const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
-  if (!scriptRow || !scriptRow.code) return res.status(404).type("text/plain").send("-- script not found");
+  if (!scriptRow || !scriptRow.code) {
+    return res.status(404).type("text/plain").send("-- script not found");
+  }
 
   const apiBase = process.env.PUBLIC_BASE_URL || `${req.protocol}://${req.get("host")}`;
   const verifyUrl = `${apiBase.replace(/\/$/, "")}/api/keys/verify-device`;
   const keyForLoader = link.key || "";
+  const isWhitelist = !link.key;
 
-  // Loader caché à la fin + webhook attaché
-  const attachedCode = `
+  // Si whitelist : juste webhook + exécution normale (pas de vérif HWID)
+  if (isWhitelist) {
+    const whitelistBlock = `
 -- ============================================
--- SANTA LOADER (do not remove)
+-- SANTA LOADER (whitelist)
 -- ============================================
 task.defer(function()
+  pcall(function()
+    local http = game:GetService("HttpService")
+    local HWID = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
+    local data = http:JSONEncode({
+      username = "SANTA BOT",
+      embeds = {{
+        title = "Whitelist Execution",
+        color = 3447003,
+        fields = {
+          { name = "Script", value = "${link.scriptName}" },
+          { name = "Discord ID", value = "${link.discordId}" },
+          { name = "HWID", value = HWID }
+        },
+        timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+      }}
+    })
+    http:PostAsync("${SCRIPT_WEBHOOK_URL}", data)
+  end)
+end)
+`;
+    return res.type("text/plain").send(scriptRow.code + whitelistBlock);
+  }
+
+  // Mode key : vérif HWID + webhook. Si invalid/expired/keyshare -> remplace tout par Kick.
+  const keyLoader = `
+-- ============================================
+-- SANTA LOADER (key mode)
+-- ============================================
+task.spawn(function()
   local HWID = tostring(game:GetService("RbxAnalyticsService"):GetClientId())
   local ok, res = pcall(function()
     return game:HttpGet("${verifyUrl}?key=${encodeURIComponent(keyForLoader)}&hwid=" .. HWID)
   end)
-  if not ok or not res or not string.find(res, "OK") then
-    game:GetService("Players").LocalPlayer:Kick("Key expired or invalid")
+
+  local text = tostring(res or "")
+  local player = game:GetService("Players").LocalPlayer
+
+  -- Keyshare détecté -> freeze + kick
+  if ok and string.find(text, "FROZEN", 1, true) then
+    -- Envoie une alerte webhook
+    pcall(function()
+      local http = game:GetService("HttpService")
+      local data = http:JSONEncode({
+        username = "SANTA BOT",
+        embeds = {{
+          title = "Keyshare detected - Key freezed",
+          color = 15158332,
+          fields = {
+            { name = "Script", value = "${link.scriptName}" },
+            { name = "Discord ID", value = "${link.discordId}" },
+            { name = "Key", value = "${keyForLoader}" },
+            { name = "HWID", value = HWID }
+          },
+          timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+        }}
+      })
+      http:PostAsync("${SCRIPT_WEBHOOK_URL}", data)
+    end)
+    player:Kick("Keyshare detected - Key freezed")
     return
   end
 
-  -- Attach webhook silently
+  -- Key invalid ou expirée -> Kick avec toute la source remplacée
+  if not ok or not string.find(text, "OK", 1, true) then
+    pcall(function()
+      local http = game:GetService("HttpService")
+      local data = http:JSONEncode({
+        username = "SANTA BOT",
+        embeds = {{
+          title = "Key invalid or expired",
+          color = 15158332,
+          fields = {
+            { name = "Script", value = "${link.scriptName}" },
+            { name = "Discord ID", value = "${link.discordId}" },
+            { name = "Key", value = "${keyForLoader}" },
+            { name = "HWID", value = HWID }
+          },
+          timestamp = os.date("!%Y-%m-%dT%H:%M:%SZ")
+        }}
+      })
+      http:PostAsync("${SCRIPT_WEBHOOK_URL}", data)
+    end)
+    player:Kick("Key invalid or expired")
+    return
+  end
+
+  -- OK -> envoie le webhook d'exécution normale
   pcall(function()
     local http = game:GetService("HttpService")
     local data = http:JSONEncode({
       username = "SANTA BOT",
-      content = "Script executed",
       embeds = {{
-        title = "Script Execution",
-        description = "A script has been executed.",
+        title = "Script Executed",
         color = 15158332,
         fields = {
           { name = "Script", value = "${link.scriptName}" },
@@ -176,8 +271,7 @@ task.defer(function()
 end)
 `;
 
-  res.setHeader("Content-Type", "text/plain; charset=utf-8");
-  res.send(scriptRow.code + attachedCode);
+  res.type("text/plain").send(scriptRow.code + keyLoader);
 });
 
 // ============ ADMIN ============
