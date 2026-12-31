@@ -1,51 +1,160 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>SANTA BOT</title>
+  <meta name="theme-color" content="#100808">
+  <title>SANTA BOT | Admin Panel</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <main class="container">
-    <header>
-      <h1>SANTA<span> BOT</span></h1>
-      <p>Official management dashboard</p>
-    </header>
 
-    <section id="login">
-      <h2>Administrator Login</h2>
-      <input id="password" type="password" placeholder="Admin password">
-      <button onclick="login()">Login</button>
-      <p id="message"></p>
-    </section>
+  <div id="snow"></div>
 
-    <section id="dashboard" hidden>
-      <div class="top">
-        <h2>Dashboard</h2>
-        <button onclick="logout()">Logout</button>
+  <div class="login-page" id="login">
+    <div class="login-card">
+      <div class="logo">S</div>
+      <div class="brand">SANTA <span>BOT</span></div>
+      <p class="subtitle">SECURE ADMINISTRATION PANEL</p>
+
+      <div class="input-group">
+        <label for="password">ADMINISTRATOR PASSWORD</label>
+        <input id="password" type="password"
+          placeholder="Enter your password"
+          autocomplete="current-password">
       </div>
 
-      <div class="stats">
-        <div class="stat">
-          <h3 id="keyCount">0</h3>
-          <p>Keys</p>
-        </div>
-        <div class="stat">
-          <h3 id="scriptCount">0</h3>
-          <p>Scripts</p>
-        </div>
+      <button class="primary-btn" id="loginButton" onclick="login()">
+        ACCESS DASHBOARD
+      </button>
+
+      <p id="message" class="message"></p>
+      <div class="security">● SECURE CONNECTION</div>
+    </div>
+  </div>
+
+  <div id="dashboard" class="dashboard" hidden>
+
+    <aside class="sidebar">
+      <div class="sidebar-brand">
+        <div class="small-logo">S</div>
+        <div>SANTA <span>BOT</span></div>
       </div>
 
-      <h2>Keys</h2>
-      <div id="keys"></div>
+      <p class="nav-label">MAIN MENU</p>
 
-      <h2>Scripts</h2>
-      <div id="scripts"></div>
+      <button class="nav-item active" data-section="overview">◈ Overview</button>
+      <button class="nav-item" data-section="keys">🔑 Keys</button>
+      <button class="nav-item" data-section="scripts">📜 Scripts</button>
+      <button class="nav-item" data-section="users">👥 Users</button>
+      <button class="nav-item" data-section="blacklist">🚫 Blacklist</button>
+      <button class="nav-item" data-section="whitelist">✓ Whitelist</button>
 
-      <button onclick="loadData()">Refresh</button>
-    </section>
-  </main>
+      <div class="sidebar-bottom">
+        <div class="online"><span></span> SYSTEM ONLINE</div>
+        <button class="logout-btn" onclick="logout()">↪ Logout</button>
+      </div>
+    </aside>
+
+    <main class="main-content">
+      <header class="dashboard-header">
+        <div>
+          <p class="eyebrow">SANTA BOT / CONTROL CENTER</p>
+          <h1 id="pageTitle">Overview</h1>
+          <p class="subtitle">Welcome to your administration panel.</p>
+        </div>
+        <button class="refresh-btn" onclick="loadData()">↻ Refresh</button>
+      </header>
+
+      <section id="overviewSection" class="content-section">
+        <div class="stats">
+          <div class="stat">
+            <div class="stat-icon">🔑</div>
+            <p>TOTAL KEYS</p>
+            <h2 id="keyCount">0</h2>
+            <span>Registered keys</span>
+          </div>
+
+          <div class="stat">
+            <div class="stat-icon">📜</div>
+            <p>TOTAL SCRIPTS</p>
+            <h2 id="scriptCount">0</h2>
+            <span>Available scripts</span>
+          </div>
+
+          <div class="stat">
+            <div class="stat-icon">🚫</div>
+            <p>BLACKLISTED</p>
+            <h2 id="blacklistCount">0</h2>
+            <span>Blocked users</span>
+          </div>
+
+          <div class="stat">
+            <div class="stat-icon">✓</div>
+            <p>WHITELISTED</p>
+            <h2 id="whitelistCount">0</h2>
+            <span>Trusted users</span>
+          </div>
+        </div>
+
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Recent Keys</h2>
+              <p>Latest registered access keys</p>
+            </div>
+            <button onclick="showSection('keys')">View all →</button>
+          </div>
+          <div id="recentKeys"></div>
+        </div>
+      </section>
+
+      <section id="keysSection" class="content-section" hidden>
+        <div class="panel">
+          <div class="panel-heading">
+            <div>
+              <h2>Key Management</h2>
+              <p>Manage and monitor your access keys.</p>
+            </div>
+          </div>
+          <div id="keys"></div>
+        </div>
+      </section>
+
+      <section id="scriptsSection" class="content-section" hidden>
+        <div class="panel">
+          <h2>Script Management</h2>
+          <p>Registered scripts</p>
+          <div id="scripts"></div>
+        </div>
+      </section>
+
+      <section id="usersSection" class="content-section" hidden>
+        <div class="panel">
+          <h2>User Management</h2>
+          <p>User information will be displayed here.</p>
+          <div id="users"></div>
+        </div>
+      </section>
+
+      <section id="blacklistSection" class="content-section" hidden>
+        <div class="panel">
+          <h2>Blacklist</h2>
+          <div id="blacklist"></div>
+        </div>
+      </section>
+
+      <section id="whitelistSection" class="content-section" hidden>
+        <div class="panel">
+          <h2>Whitelist</h2>
+          <div id="whitelist"></div>
+        </div>
+      </section>
+
+      <footer>SANTA BOT © 2026 — ADMINISTRATION PANEL</footer>
+    </main>
+  </div>
 
   <script src="app.js"></script>
 </body>
