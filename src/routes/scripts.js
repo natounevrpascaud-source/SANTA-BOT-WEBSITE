@@ -1,7 +1,17 @@
+
 const express = require("express");
 const db = require("../database");
 
 const router = express.Router();
+
+// List all scripts (used by the Discord panel selector)
+router.get("/", (req, res) => {
+  const scripts = db.prepare(
+    "SELECT name FROM scripts ORDER BY name ASC"
+  ).all();
+
+  res.json({ scripts });
+});
 
 router.post("/", (req, res) => {
   const { name, code } = req.body;
