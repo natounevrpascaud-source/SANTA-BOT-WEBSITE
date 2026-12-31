@@ -58,14 +58,12 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
 
   const db = require("./database");
 
-  // Blacklist ?
   const blacklistRow = db.prepare(
     "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
 
   if (blacklistRow) return res.status(403).json({ message: "BLACKLISTED" });
 
-  // Key redeem ?
   const keyRow = db.prepare(
     "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
@@ -75,7 +73,6 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
     !keyRow.frozen &&
     (!keyRow.expires_at || Date.now() < keyRow.expires_at);
 
-  // Whitelist ?
   const whitelistRow = db.prepare(
     "SELECT * FROM whitelist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
@@ -84,10 +81,7 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
     return res.status(403).json({ message: "ACCESS_DENIED" });
   }
 
-  const scriptRow = db.prepare(
-    "SELECT name, code FROM scripts WHERE name = ?"
-  ).get(scriptName);
-
+  const scriptRow = db.prepare("SELECT name, code FROM scripts WHERE name = ?").get(scriptName);
   if (!scriptRow) return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
 
   const token = crypto
@@ -110,11 +104,10 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
+// Sert le code source exact (rien ajouté)
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
-  if (!link) {
-    return res.status(404).type("text/plain").send("-- invalid raw link");
-  }
+  if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
 
   const db = require("./database");
 
@@ -122,9 +115,7 @@ app.get("/raw/:token", (req, res) => {
     "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(link.discordId, link.scriptName);
 
-  if (blacklistRow) {
-    return res.status(403).type("text/plain").send("-- blacklisted");
-  }
+  if (blacklistRow) return res.status(403).type("text/plain").send("-- blacklisted");
 
   if (link.key) {
     const keyRow = db.prepare("SELECT * FROM keys WHERE key = ?").get(link.key);
@@ -135,13 +126,8 @@ app.get("/raw/:token", (req, res) => {
     }
   }
 
-  const scriptRow = db.prepare(
-    "SELECT code FROM scripts WHERE name = ?"
-  ).get(link.scriptName);
-
-  if (!scriptRow || !scriptRow.code) {
-    return res.status(404).type("text/plain").send("-- script not found");
-  }
+  const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
+  if (!scriptRow || !scriptRow.code) return res.status(404).type("text/plain").send("-- script not found");
 
   res.setHeader("Content-Type", "text/plain; charset=utf-8");
   res.send(scriptRow.code);
