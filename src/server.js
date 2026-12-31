@@ -1,4 +1,3 @@
-
 require("dotenv").config();
 
 const express = require("express");
@@ -20,13 +19,9 @@ if (
   throw new Error("Missing required environment variables.");
 }
 
-// Render utilise un proxy HTTPS.
 app.set("trust proxy", 1);
 
-app.use(helmet({
-  contentSecurityPolicy: false
-}));
-
+app.use(helmet({ contentSecurityPolicy: false }));
 app.use(cors());
 app.use(express.json({ limit: "2mb" }));
 
@@ -51,6 +46,68 @@ app.use("/api/scripts", require("./routes/scripts"));
 app.use("/api/users", require("./routes/users"));
 app.use("/api/tickets", require("./routes/ticket"));
 
+// ============ RAW PRIVATE LINKS (en mémoire) ============
+const crypto = require("crypto");
+const rawLinks = new Map(); // token -> { discordId, scriptName, createdAt }
+
+app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
+  const { discordId, scriptName } = req.body;
+  if (!discordId || !scriptName) {
+    return res.status(400).json({ message: "MISSING_FIELDS" });
+  }
+
+  const db = require("./database");
+
+  // Vérifie l'accès : key redeem OU whitelist
+  const keyRow = db.prepare(
+    "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(discordId, scriptName);
+
+  const whitelistRow = db.prepare(
+    "SELECT * FROM whitelist WHERE discord_id = ? AND script_name = ?"
+  ).get(discordId, scriptName);
+
+  const blacklistRow = db.prepare(
+    "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(discordId, scriptName);
+
+  if (blacklistRow) return res.status(403).json({ message: "BLACKLISTED" });
+
+  const keyValid = keyRow && !keyRow.frozen &&
+    (!keyRow.expires_at || Date.now() < keyRow.expires_at);
+
+  if (!keyValid && !whitelistRow) {
+    return res.status(403).json({ message: "ACCESS_DENIED" });
+  }
+
+  const scriptRow = db.prepare("SELECT * FROM scripts WHERE name = ?").get(scriptName);
+  if (!scriptRow) return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
+
+  const token = crypto
+    .createHash("sha256")
+    .update(`${discordId}:${scriptName}:${Date.now()}:${Math.random()}`)
+    .digest("hex")
+    .slice(0, 40);
+
+  rawLinks.set(token, { discordId, scriptName, createdAt: Date.now() });
+
+  const base = process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
+  res.json({ url: `${base}/raw/${token}` });
+});
+
+// Sert le code du script via le token privé
+app.get("/raw/:token", (req, res) => {
+  const link = rawLinks.get(req.params.token);
+  if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
+
+  const db = require("./database");
+  const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
+  if (!scriptRow) return res.status(404).type("text/plain").send("-- script not found");
+
+  res.type("text/plain").send(scriptRow.code);
+});
+
+// ============ ADMIN ============
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
   limit: 5,
@@ -60,16 +117,12 @@ const loginLimiter = rateLimit({
 
 app.post("/admin/login", loginLimiter, (req, res, next) => {
   if (req.body.password !== process.env.ADMIN_PASSWORD) {
-    return res.status(401).json({
-      message: "INVALID_PASSWORD"
-    });
+    return res.status(401).json({ message: "INVALID_PASSWORD" });
   }
 
   req.session.regenerate(err => {
     if (err) return next(err);
-
     req.session.admin = true;
-
     req.session.save(err => {
       if (err) return next(err);
       res.json({ success: true });
@@ -80,14 +133,12 @@ app.post("/admin/login", loginLimiter, (req, res, next) => {
 app.post("/admin/logout", (req, res, next) => {
   req.session.destroy(err => {
     if (err) return next(err);
-
     res.clearCookie("santa_admin", {
       httpOnly: true,
       secure: true,
       sameSite: "lax",
       path: "/"
     });
-
     res.json({ success: true });
   });
 });
@@ -98,20 +149,11 @@ app.get("/admin/check", adminAuth, (req, res) => {
 
 app.get("/admin/data", adminAuth, (req, res) => {
   const db = require("./database");
-
   res.json({
-    keys: db.prepare(
-      "SELECT * FROM keys ORDER BY created_at DESC"
-    ).all(),
-    scripts: db.prepare(
-      "SELECT name, created_at FROM scripts"
-    ).all(),
-    blacklist: db.prepare(
-      "SELECT * FROM blacklist"
-    ).all(),
-    whitelist: db.prepare(
-      "SELECT * FROM whitelist"
-    ).all()
+    keys: db.prepare("SELECT * FROM keys ORDER BY created_at DESC").all(),
+    scripts: db.prepare("SELECT name, created_at FROM scripts").all(),
+    blacklist: db.prepare("SELECT * FROM blacklist").all(),
+    whitelist: db.prepare("SELECT * FROM whitelist").all()
   });
 });
 
@@ -122,10 +164,7 @@ app.get("/", (req, res) => {
 });
 
 app.get("/health", (req, res) => {
-  res.json({
-    ok: true,
-    service: "SANTA BOT WEBSITE"
-  });
+  res.json({ ok: true, service: "SANTA BOT WEBSITE" });
 });
 
 const PORT = process.env.PORT || 3000;
