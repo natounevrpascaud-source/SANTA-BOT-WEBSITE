@@ -1,3 +1,4 @@
+
 require("dotenv").config();
 
 const express = require("express");
@@ -11,9 +12,16 @@ const { apiAuth, adminAuth } = require("./middleware/auth");
 
 const app = express();
 
-if (!process.env.API_SECRET || !process.env.ADMIN_PASSWORD || !process.env.SESSION_SECRET) {
+if (
+  !process.env.API_SECRET ||
+  !process.env.ADMIN_PASSWORD ||
+  !process.env.SESSION_SECRET
+) {
   throw new Error("Missing required environment variables.");
 }
+
+// Render utilise un proxy HTTPS.
+app.set("trust proxy", 1);
 
 app.use(helmet({
   contentSecurityPolicy: false
@@ -27,10 +35,11 @@ app.use(session({
   secret: process.env.SESSION_SECRET,
   resave: false,
   saveUninitialized: false,
+  proxy: true,
   cookie: {
     httpOnly: true,
-    secure: process.env.NODE_ENV === "production",
-    sameSite: "strict",
+    secure: true,
+    sameSite: "lax",
     maxAge: 1000 * 60 * 60 * 4
   }
 }));
@@ -44,26 +53,47 @@ app.use("/api/tickets", require("./routes/ticket"));
 
 const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  limit: 5
+  limit: 5,
+  standardHeaders: true,
+  legacyHeaders: false
 });
 
-app.post("/admin/login", loginLimiter, (req, res) => {
+app.post("/admin/login", loginLimiter, (req, res, next) => {
   if (req.body.password !== process.env.ADMIN_PASSWORD) {
     return res.status(401).json({
       message: "INVALID_PASSWORD"
     });
   }
 
-  req.session.admin = true;
+  req.session.regenerate(err => {
+    if (err) return next(err);
 
-  res.json({ success: true });
+    req.session.admin = true;
+
+    req.session.save(err => {
+      if (err) return next(err);
+      res.json({ success: true });
+    });
+  });
 });
 
-app.post("/admin/logout", (req, res) => {
-  req.session.destroy(() => {
-    res.clearCookie("santa_admin");
+app.post("/admin/logout", (req, res, next) => {
+  req.session.destroy(err => {
+    if (err) return next(err);
+
+    res.clearCookie("santa_admin", {
+      httpOnly: true,
+      secure: true,
+      sameSite: "lax",
+      path: "/"
+    });
+
     res.json({ success: true });
   });
+});
+
+app.get("/admin/check", adminAuth, (req, res) => {
+  res.json({ authenticated: true });
 });
 
 app.get("/admin/data", adminAuth, (req, res) => {
