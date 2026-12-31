@@ -6,6 +6,7 @@ const cors = require("cors");
 const session = require("express-session");
 const rateLimit = require("express-rate-limit");
 const path = require("path");
+const crypto = require("crypto");
 
 const { apiAuth, adminAuth } = require("./middleware/auth");
 
@@ -46,8 +47,7 @@ app.use("/api/scripts", require("./routes/scripts"));
 app.use("/api/users", require("./routes/users"));
 app.use("/api/tickets", require("./routes/ticket"));
 
-// ============ RAW PRIVATE LINKS (en mémoire) ============
-const crypto = require("crypto");
+// ============ RAW PRIVATE LINKS ============
 const rawLinks = new Map(); // token -> { discordId, scriptName, createdAt }
 
 app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
@@ -58,7 +58,16 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
 
   const db = require("./database");
 
-  // Vérifie l'accès : key redeem OU whitelist
+  // Vérifie la blacklist
+  const blacklistRow = db.prepare(
+    "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(discordId, scriptName);
+
+  if (blacklistRow) {
+    return res.status(403).json({ message: "BLACKLISTED" });
+  }
+
+  // Vérifie key redeem OU whitelist
   const keyRow = db.prepare(
     "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
   ).get(discordId, scriptName);
@@ -66,12 +75,6 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   const whitelistRow = db.prepare(
     "SELECT * FROM whitelist WHERE discord_id = ? AND script_name = ?"
   ).get(discordId, scriptName);
-
-  const blacklistRow = db.prepare(
-    "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
-  ).get(discordId, scriptName);
-
-  if (blacklistRow) return res.status(403).json({ message: "BLACKLISTED" });
 
   const keyValid = keyRow && !keyRow.frozen &&
     (!keyRow.expires_at || Date.now() < keyRow.expires_at);
@@ -81,28 +84,62 @@ app.post("/api/scripts/raw-link", apiAuth, (req, res) => {
   }
 
   const scriptRow = db.prepare("SELECT * FROM scripts WHERE name = ?").get(scriptName);
-  if (!scriptRow) return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
+  if (!scriptRow) {
+    return res.status(404).json({ message: "SCRIPT_NOT_FOUND" });
+  }
 
+  // Token unique privé user + script
   const token = crypto
     .createHash("sha256")
     .update(`${discordId}:${scriptName}:${Date.now()}:${Math.random()}`)
     .digest("hex")
     .slice(0, 40);
 
-  rawLinks.set(token, { discordId, scriptName, createdAt: Date.now() });
+  rawLinks.set(token, {
+    discordId,
+    scriptName,
+    createdAt: Date.now(),
+  });
 
-  const base = process.env.PUBLIC_BASE_URL || `http://localhost:${process.env.PORT || 3000}`;
-  res.json({ url: `${base}/raw/${token}` });
+  // Auto-détection du domaine si PUBLIC_BASE_URL non défini (Render, Railway…)
+  const base =
+    process.env.PUBLIC_BASE_URL ||
+    `${req.protocol}://${req.get("host")}`;
+
+  res.json({ url: `${base.replace(/\/$/, "")}/raw/${token}` });
 });
 
 // Sert le code du script via le token privé
 app.get("/raw/:token", (req, res) => {
   const link = rawLinks.get(req.params.token);
-  if (!link) return res.status(404).type("text/plain").send("-- invalid raw link");
+  if (!link) {
+    return res.status(404).type("text/plain").send("-- invalid raw link");
+  }
 
   const db = require("./database");
+
+  // Re-vérifie la blacklist
+  const blacklistRow = db.prepare(
+    "SELECT * FROM blacklist WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(link.discordId, link.scriptName);
+
+  if (blacklistRow) {
+    return res.status(403).type("text/plain").send("-- blacklisted");
+  }
+
+  // Vérifie que la clé n'a pas été gelée entre-temps
+  const keyRow = db.prepare(
+    "SELECT * FROM keys WHERE discord_id = ? AND (script_name IS NULL OR script_name = ?)"
+  ).get(link.discordId, link.scriptName);
+
+  if (keyRow && keyRow.frozen) {
+    return res.status(403).type("text/plain").send("-- key frozen");
+  }
+
   const scriptRow = db.prepare("SELECT code FROM scripts WHERE name = ?").get(link.scriptName);
-  if (!scriptRow) return res.status(404).type("text/plain").send("-- script not found");
+  if (!scriptRow) {
+    return res.status(404).type("text/plain").send("-- script not found");
+  }
 
   res.type("text/plain").send(scriptRow.code);
 });
@@ -157,6 +194,7 @@ app.get("/admin/data", adminAuth, (req, res) => {
   });
 });
 
+// ============ STATIC FILES ============
 app.use(express.static(path.join(__dirname, "../public")));
 
 app.get("/", (req, res) => {
