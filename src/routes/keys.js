@@ -130,7 +130,6 @@ router.post("/redeem", (req, res) => {
   res.json({ success: true, expiresAt: data.expires_at });
 });
 
-// VERIFY DEVICE — GET et POST, renvoie texte brut OK/INVALID/FROZEN/EXPIRED
 function handleVerify(req, res) {
   const key = req.body?.key || req.query?.key;
   const hwid = req.body?.hwid || req.query?.hwid;
